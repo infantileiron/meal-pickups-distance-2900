@@ -40,4 +40,16 @@ def parser():
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", default=8000, type=int)
     serve.add_argument("--seed", action="store_true")
+    serve.add_argument("--workers", type=int, default=pool_workers_from_env(),
+                       help="prefork worker 进程数，默认取 CATALOG_HTTP_WORKERS（1 表示单进程）")
     return root
+
+
+def pool_workers_from_env():
+    raw = os.environ.get("CATALOG_HTTP_WORKERS", "1")
+    if not raw.isascii() or not raw.isdecimal():
+        raise ValueError("CATALOG_HTTP_WORKERS must be a positive integer")
+    value = int(raw)
+    if not 1 <= value <= 64:
+        raise ValueError("CATALOG_HTTP_WORKERS must be between 1 and 64")
+    return value

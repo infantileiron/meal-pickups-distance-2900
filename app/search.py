@@ -1,5 +1,5 @@
 from app.domain.contracts import DEMOS
-from app.domain.engine import evaluate
+from app.domain.engine import evaluate, search_catalog
 from app.errors import BusinessError, Missing
 from app.jsoncodec import dump, object_value
 from app.policies import get
@@ -31,18 +31,35 @@ def execute(query, rows, policy, context):
     return result
 
 
-def live_search(db, query, actor):
+def _lexical(db, current, query):
+    label = query.get("text", "") or ""
+    return lookup(db, current["generation"], label) if isinstance(label, str) else None
+
+
+def live_search(db, query, actor, cache=None, executor=None):
     query = object_value(query, "query")
     current = active(db)
     if current is None:
         raise Missing("Publish a catalog before searching")
-    rows = checked_snapshot(db, current)
-    policy = get(db, current["revision"])
-    context = context_for(actor, current, query)
-    label = query.get("text", "") or ""
-    if isinstance(label, str):
-        context["lexical_ids"] = lookup(db, current["generation"], label)
-    result = execute(query, [body for _, _, body in rows], policy, context)
+    if executor is not None:
+        # 主进程在同一读事务里锁定唯一 generation，执行器（含进程池）只使用该代
+        # 不可变目录，单次查询完整落在改动前或改动后的一版。
+        context = context_for(actor, current, query)
+        context["lexical_ids"] = _lexical(db, current, query)
+        result, current = executor.run(db, query, context)
+    elif cache is not None:
+        # 整次查询只使用这一个不可变目录：窗口集合、顺序与数量同属一代，
+        # 事务期间即使有闭店/预约改动并发发布，也不会读到半新半旧的结果。
+        catalog = cache.get(db, current)
+        context = context_for(actor, current, query)
+        context["lexical_ids"] = _lexical(db, current, query)
+        result = search_catalog(catalog, query, context)
+    else:
+        rows = checked_snapshot(db, current)
+        policy = get(db, current["revision"])
+        context = context_for(actor, current, query)
+        context["lexical_ids"] = _lexical(db, current, query)
+        result = execute(query, [body for _, _, body in rows], policy, context)
     return {**result, "generation": current["generation"], "revision": current["revision"],
             "snapshot": current["checksum"]}
 

@@ -32,15 +32,32 @@ def command_handler(args, service, actor):
         tokens = from_environment()
         if args.seed:
             service.seed()
-        previous_handler = signal.signal(signal.SIGTERM, stop_server)
-        with create_server((args.host, args.port), service, tokens) as server:
-            print(dump({"status": "listening", "port": server.server_port}), flush=True)
+        if args.workers <= 1:
+            previous_handler = signal.signal(signal.SIGTERM, stop_server)
+            with create_server((args.host, args.port), service, tokens) as server:
+                print(dump({"status": "listening", "port": server.server_port}), flush=True)
+                try:
+                    server.serve_forever()
+                except KeyboardInterrupt:
+                    return None
+                finally:
+                    signal.signal(signal.SIGTERM, previous_handler)
+        else:
+            from app.prefork import PreforkServer
+
+            def build_service():
+                return CatalogService(args.db)
+
+            prefork = PreforkServer(args.host, args.port, build_service, tokens, args.workers)
+            prefork.start()
+            bound_port = prefork._listener.getsockname()[1]
+            print(dump({"status": "listening", "port": bound_port,
+                        "workers": args.workers}), flush=True)
             try:
-                server.serve_forever()
+                prefork.supervise()
             except KeyboardInterrupt:
-                return None
-            finally:
-                signal.signal(signal.SIGTERM, previous_handler)
+                prefork.stop()
+            return None
     if command in {"seed", "profile", "demo", "status"}:
         return getattr(service, command)()
     if command == "releases":

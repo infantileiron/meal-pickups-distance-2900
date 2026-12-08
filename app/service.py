@@ -1,11 +1,13 @@
 from app import deltas, feedback, inventory, journal, observability, policies, release_checks, releases
 from app.access import Actor
+from app.catalog_cache import CatalogCache
 from app.db import Store
 from app.domain.contracts import COMMANDS, DEMOS, OTHER_POLICY, POLICY, PROFILE, RECORDS
 from app.errors import BusinessError
 from app.jsoncodec import integer, object_value
 import platform
 from app.mutations import operate
+from app.query_executor import QueryExecutor, pool_size_from_env
 from app.search import live_search
 
 
@@ -13,6 +15,8 @@ class CatalogService:
     def __init__(self, database):
         self.store = Store(database)
         self.store.initialize()
+        self.catalogs = CatalogCache()
+        self.executor = QueryExecutor(self.store, self.catalogs, pool_size_from_env())
 
     def seed(self):
         with self.store.transaction(write=True) as db:
@@ -46,10 +50,13 @@ class CatalogService:
         if type(observe) is not bool:
             raise BusinessError("observe must be boolean")
         with self.store.transaction(write=observe) as db:
-            result = live_search(db, query, actor)
+            result = live_search(db, query, actor, self.catalogs, self.executor)
             if observe:
                 result["impression_id"] = feedback.expose(db, actor.name, result["generation"], result)
             return result
+
+    def close(self):
+        self.executor.close()
 
     def preview(self, actor, payload):
         actor.require("preview")

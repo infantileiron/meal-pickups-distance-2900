@@ -102,6 +102,7 @@
         "app/service.py",
         "app/search.py",
         "app/domain/availability.py",
+        "app/domain/catalog.py",
         "app/domain/contracts.py",
         "app/domain/engine.py",
         "app/domain/workflow.py"
@@ -113,7 +114,29 @@
         "tests/test_domain.py::PickupTests.test_reservations_are_idempotent_and_reduce_capacity",
         "tests/test_domain.py::PickupTests.test_transfer_conserves_units_and_ticket",
         "tests/test_domain.py::PickupTests.test_transfer_requires_matching_category_and_free_capacity",
-        "tests/test_domain.py::PickupTests.test_bad_limit_and_unknown_shop_fail"
+        "tests/test_domain.py::PickupTests.test_bad_limit_and_unknown_shop_fail",
+        "tests/test_distance_ordering.py::DistanceOrderingTests.test_centimeter_scale_distances_remain_visible",
+        "tests/test_distance_ordering.py::DistanceOrderingTests.test_full_precision_distance_drives_order_not_rounding",
+        "tests/test_distance_ordering.py::DistanceOrderingTests.test_opening_time_cannot_displace_closer_window",
+        "tests/test_distance_ordering.py::DistanceOrderingTests.test_exact_tie_uses_stable_id_only",
+        "tests/test_performance.py::PerformanceTests.test_p95_under_limit_for_batches_of_200_queries"
+      ]
+    },
+    {
+      "name": "不可变目录缓存与多核执行",
+      "paths": [
+        "app/catalog_cache.py",
+        "app/query_executor.py",
+        "app/prefork.py"
+      ],
+      "tests": [
+        "tests/test_version_consistency.py::VersionConsistencyTests.test_each_result_reflects_exactly_one_complete_version",
+        "tests/test_version_consistency.py::VersionConsistencyTests.test_failed_publication_keeps_old_version_intact",
+        "tests/test_version_consistency.py::VersionConsistencyTests.test_successful_publish_is_used_by_the_next_query",
+        "tests/test_query_executor.py::QueryExecutorTests.test_process_pool_matches_in_process_result",
+        "tests/test_query_executor.py::QueryExecutorTests.test_pool_pins_the_generation_chosen_by_the_caller",
+        "tests/test_prefork.py::PreforkHttpTests.test_concurrent_queries_share_consistent_versions_across_workers",
+        "tests/test_prefork.py::PreforkHttpTests.test_p95_latency_under_load"
       ]
     }
   ],
@@ -153,6 +176,18 @@
     {
       "risk": "游标翻页期间的新变化打乱当前批次复核",
       "test": "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes"
+    },
+    {
+      "risk": "距离四舍五入到三位小数后并列，开门时间把只差几十厘米的更近窗口顶到后面",
+      "test": "tests/test_distance_ordering.py::DistanceOrderingTests.test_full_precision_distance_drives_order_not_rounding"
+    },
+    {
+      "risk": "闭店或预约并发发布时，单次查询混用两代的窗口、顺序或数量",
+      "test": "tests/test_version_consistency.py::VersionConsistencyTests.test_each_result_reflects_exactly_one_complete_version"
+    },
+    {
+      "risk": "新发布失败却部分上线，导致线上读到半新半旧的目录",
+      "test": "tests/test_version_consistency.py::VersionConsistencyTests.test_failed_publication_keeps_old_version_intact"
     }
   ]
 }

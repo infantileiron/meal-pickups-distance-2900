@@ -74,10 +74,10 @@ class LimitedServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
 
-    def __init__(self, address, handler):
+    def __init__(self, address, handler, bind_and_activate=True):
         from threading import BoundedSemaphore
         self.slots = BoundedSemaphore(24)
-        super().__init__(address, handler)
+        super().__init__(address, handler, bind_and_activate=bind_and_activate)
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -96,5 +96,14 @@ class LimitedServer(ThreadingHTTPServer):
             self.slots.release()
 
 
-def create_server(address, service, tokens):
-    return LimitedServer(address, partial(Handler, service=service, tokens=tokens))
+def create_server(address, service, tokens, listener=None):
+    handler = partial(Handler, service=service, tokens=tokens)
+    if listener is None:
+        return LimitedServer(address, handler)
+
+    # prefork：用 bind_and_activate=False 构造，避免再建/再绑套接字，
+    # 然后直接换成父进程已绑定并监听、被子进程继承的套接字。
+    server = LimitedServer(address, handler, bind_and_activate=False)
+    server.socket = listener
+    server.server_address = listener.getsockname()
+    return server
